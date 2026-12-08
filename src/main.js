@@ -889,7 +889,7 @@ function updateScore(recent = null) {
   const sub = $('tracker-sub');
   if (quiz === 'both') {
     sub.hidden = false;
-    sub.textContent = `${guesses.size} countries · ${capitals.size} capitals`;
+    sub.textContent = `${guesses.size} ${guesses.size === 1 ? 'country' : 'countries'} · ${capitals.size} ${capitals.size === 1 ? 'capital' : 'capitals'}`;
   } else {
     sub.hidden = true;
   }
