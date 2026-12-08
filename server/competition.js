@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { byCode, countries, matchAnswer, matchCapital } from '../src/countries.js';
+import { byCode, countries, matchAnswer, matchAnyCapital, matchCapital } from '../src/countries.js';
 
 const defaultDuration = 15 * 60 * 1000;
 const minDuration = 30 * 1000;
@@ -9,15 +9,6 @@ const validQuizzes = new Set(['countries', 'capitals', 'both']);
 const idleLimit = 2 * 60 * 60 * 1000;
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const roomPattern = /^[A-HJ-NP-Z2-9]{6}$/;
-
-function shuffleCodes() {
-  const list = countries.map(country => country.code);
-  for (let i = list.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
-    [list[i], list[j]] = [list[j], list[i]];
-  }
-  return list;
-}
 
 function sanitizeDuration(value) {
   const num = Number(value);
@@ -80,7 +71,6 @@ function reset(room) {
   room.started = null;
   room.deadline = null;
   room.ended = null;
-  room.order = room.quiz === 'capitals' ? shuffleCodes() : [];
   for (const player of room.players) {
     player.guesses.clear();
     player.capitals.clear();
@@ -193,11 +183,13 @@ export function competitionMiddleware() {
         if (room.phase !== 'playing' || player.done) break;
         const { value, entered, started, targetCode } = data;
         if (started !== room.started || typeof value !== 'string' || value.length > 70) break;
-        const isCapitalGuess = room.quiz === 'capitals' || (room.quiz === 'both' && typeof targetCode === 'string' && targetCode);
-        if (isCapitalGuess) {
-          if (typeof targetCode !== 'string' || !byCode.has(targetCode)) break;
-          if (room.quiz === 'both' && !player.guesses.has(targetCode)) break;
-          if (player.capitals.has(targetCode)) break;
+        if (room.quiz === 'capitals') {
+          const { country, corrected } = matchAnyCapital(value, entered === true, player.capitals);
+          if (!country || player.capitals.has(country.code)) break;
+          player.capitals.add(country.code);
+          answer = { code: country.code, kind: 'capital', corrected };
+        } else if (room.quiz === 'both' && typeof targetCode === 'string' && targetCode) {
+          if (!byCode.has(targetCode) || !player.guesses.has(targetCode) || player.capitals.has(targetCode)) break;
           const { country, corrected } = matchCapital(value, entered === true, targetCode);
           if (!country) break;
           player.capitals.add(country.code);

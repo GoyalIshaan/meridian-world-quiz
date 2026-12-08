@@ -2,7 +2,7 @@ import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource-variable/dm-sans';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
-import { byCode, countries, matchAnswer, matchCapital, regions } from './countries.js';
+import { byCode, countries, matchAnswer, matchAnyCapital, matchCapital, regions } from './countries.js';
 import { createAtlas } from './map.js';
 import { icon } from './icons.js';
 import { roundElapsed, roundMaxScore, roundQuiz, roundScore, summarize } from './stats.js';
@@ -28,11 +28,11 @@ const quizMeta = {
   capitals: {
     name: 'Capitals',
     heading: 'Capitals of the World',
-    subtitle: 'You know the country — name its capital city to claim it on the map.',
+    subtitle: 'Name as many world capitals as you can and watch the map fill in.',
     scoreLabel: 'Capitals found',
     scoreIcon: 'landmark',
     trackerHeading: 'Capital checklist',
-    placeholder: 'Type the capital city…',
+    placeholder: 'Type a capital city…',
   },
   both: {
     name: 'Countries & Capitals',
@@ -269,7 +269,7 @@ app.innerHTML = `
     <div class="dialog-head"><h2>How to play</h2><button class="icon-button" data-close aria-label="Close instructions">${icon('x')}</button></div>
     <ol>
       <li><strong>Countries:</strong> Type country names in any order. Exact matches fill in the map as you type; press Enter to check spelling.</li>
-      <li><strong>Capitals:</strong> A country is shown and highlighted on the map — type its capital city. Use Prev/Skip or click any country on the map or checklist to jump around.</li>
+      <li><strong>Capitals:</strong> Type capital city names in any order. Exact matches fill in their country on the map as you type; press Enter to check spelling.</li>
       <li><strong>Countries &amp; Capitals:</strong> Name any country from memory, then type its capital (or press Esc / Skip to come back to its capital later).</li>
       <li><strong>Pause &amp; Custom Timer:</strong> Pick any preset, set a custom timer, or play untimed. Click <strong>Pause</strong> anytime during a solo round to freeze the clock safely.</li>
     </ol>
@@ -394,53 +394,25 @@ function currentState() {
   return { quiz, guesses, capitals, completed, partial, score, maxScore };
 }
 
-function currentOrder() {
-  const room = currentRoom();
-  if (room?.order?.length) return room.order;
-  if (active?.order?.length) return active.order;
-  return countries.map(country => country.code);
-}
-
 function currentTarget() {
   const room = currentRoom();
   const quiz = currentQuiz();
-  if (showingReview() || isPaused()) return null;
+  if (showingReview() || isPaused() || quiz !== 'both') return null;
   if (room) {
     if (room.phase !== 'playing' || room.done) return null;
-    if (quiz === 'capitals') return roomTarget;
-    if (quiz === 'both') return roomPendingCapital;
-    return null;
+    return roomPendingCapital;
   }
-  if (!active) return null;
-  if (quiz === 'capitals') return active.target ?? null;
-  if (quiz === 'both') return active.target ?? null;
-  return null;
+  return active?.target ?? null;
 }
 
 function setTarget(code) {
   const room = currentRoom();
   if (room) {
-    if (currentQuiz() === 'capitals') roomTarget = code;
-    else roomPendingCapital = code;
+    roomPendingCapital = code;
   } else if (active) {
     active.target = code;
     persist();
   }
-}
-
-function findNextUnfoundCapital(fromCode, step = 1) {
-  const { capitals } = currentState();
-  const order = currentOrder();
-  const remaining = order.filter(code => !capitals.has(code));
-  if (!remaining.length) return null;
-  if (!fromCode) return remaining[0];
-  const index = order.indexOf(fromCode);
-  if (index === -1) return remaining[0];
-  for (let offset = 1; offset <= order.length; offset++) {
-    const candidate = order[(index + offset * step + order.length) % order.length];
-    if (!capitals.has(candidate)) return candidate;
-  }
-  return null;
 }
 
 function findNextPendingCapital(excludeCode = null) {
@@ -456,36 +428,24 @@ function syncTarget() {
   const room = currentRoom();
   if (showingReview()) return;
   if (room) {
-    if (room.phase !== 'playing' || room.done) {
-      roomTarget = null;
+    if (room.phase !== 'playing' || room.done || quiz !== 'both') {
       roomPendingCapital = null;
       return;
     }
-    if (quiz === 'capitals') {
-      if (!roomTarget || capitals.has(roomTarget)) roomTarget = findNextUnfoundCapital(roomTarget, 1);
-    } else if (quiz === 'both') {
-      if (roomPendingCapital && (!guesses.has(roomPendingCapital) || capitals.has(roomPendingCapital))) {
-        roomPendingCapital = null;
-      }
-      if (!roomPendingCapital && guesses.size === countryCount && capitals.size < countryCount) {
-        roomPendingCapital = findNextPendingCapital();
-      }
+    if (roomPendingCapital && (!guesses.has(roomPendingCapital) || capitals.has(roomPendingCapital))) {
+      roomPendingCapital = null;
+    }
+    if (!roomPendingCapital && guesses.size === countryCount && capitals.size < countryCount) {
+      roomPendingCapital = findNextPendingCapital();
     }
     return;
   }
-  if (!active) return;
-  if (quiz === 'capitals') {
-    if (!active.order?.length) active.order = shuffleCodes();
-    if (!active.target || capitals.has(active.target)) {
-      active.target = findNextUnfoundCapital(active.target, 1);
-    }
-  } else if (quiz === 'both') {
-    if (active.target && (!guesses.has(active.target) || capitals.has(active.target))) {
-      active.target = null;
-    }
-    if (!active.target && guesses.size === countryCount && capitals.size < countryCount) {
-      active.target = findNextPendingCapital();
-    }
+  if (!active || quiz !== 'both') return;
+  if (active.target && (!guesses.has(active.target) || capitals.has(active.target))) {
+    active.target = null;
+  }
+  if (!active.target && guesses.size === countryCount && capitals.size < countryCount) {
+    active.target = findNextPendingCapital();
   }
 }
 
@@ -570,13 +530,11 @@ function message(text, tone = '', country = null) {
   }
 }
 
-function startRound(initialTarget = null) {
+function startRound() {
   fromHistory = false;
   review = null;
   const started = Date.now();
   const durationMs = preferredMode === 'timed' ? preferredDurationSec * 1000 : null;
-  const order = preferredQuiz === 'capitals' ? shuffleCodes() : [];
-  const target = preferredQuiz === 'capitals' ? (initialTarget && byCode.has(initialTarget) ? initialTarget : order[0]) : null;
   active = {
     id: crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-'),
     quiz: preferredQuiz,
@@ -588,8 +546,7 @@ function startRound(initialTarget = null) {
     pausedMs: 0,
     guesses: [],
     capitals: [],
-    order,
-    target,
+    target: null,
   };
   tab = 'found';
   openRegions.clear();
@@ -692,37 +649,6 @@ function renderPromptBar() {
     return;
   }
 
-  if (quiz === 'capitals') {
-    if (!active && !room) {
-      promptBar.hidden = false;
-      promptBar.className = 'prompt-bar is-idle';
-      promptBar.innerHTML = `<div class="prompt-main"><span class="prompt-kicker">Capitals mode</span><strong>Press Start quiz or pick any country on the map to begin.</strong></div>`;
-      return;
-    }
-    const country = target ? byCode.get(target) : null;
-    if (!country) {
-      promptBar.hidden = true;
-      return;
-    }
-    const region = regionById.get(country.region);
-    const leftCount = countryCount - capitals.size;
-    promptBar.hidden = false;
-    promptBar.className = 'prompt-bar is-target';
-    promptBar.innerHTML = `
-      <div class="prompt-main">
-        <span class="prompt-kicker">Capital of</span>
-        <strong class="prompt-country">${country.name}</strong>
-        <span class="prompt-tag">${region.name}</span>
-        <span class="prompt-count">${leftCount} left</span>
-      </div>
-      <div class="prompt-actions">
-        <button type="button" class="prompt-btn" data-prompt-action="locate" title="Locate ${country.name} on the map">${icon('crosshair')}<span>Locate</span></button>
-        <button type="button" class="prompt-btn" data-prompt-action="prev" ${leftCount <= 1 ? 'disabled' : ''} title="Previous country">${icon('chevron-left')}<span>Prev</span></button>
-        <button type="button" class="prompt-btn" data-prompt-action="skip" ${leftCount <= 1 ? 'disabled' : ''} title="Skip to next country"><span>Skip</span>${icon('skip-forward')}</button>
-      </div>`;
-    return;
-  }
-
   if (quiz === 'both') {
     const country = target ? byCode.get(target) : null;
     if (country) {
@@ -794,10 +720,8 @@ function renderRound() {
   const targetCountry = target ? byCode.get(target) : null;
   if (paused) {
     input.placeholder = 'Round paused — click Resume to continue';
-  } else if (quiz === 'capitals') {
-    input.placeholder = targetCountry ? `Type the capital of ${targetCountry.name}…` : 'Press Start quiz to begin…';
   } else if (quiz === 'both') {
-    input.placeholder = targetCountry ? `Type the capital of ${targetCountry.name}…` : 'Type a country name…';
+    input.placeholder = targetCountry ? `Type the capital of ${targetCountry.name}…` : meta.placeholder;
   } else {
     input.placeholder = meta.placeholder;
   }
@@ -823,11 +747,9 @@ function renderRound() {
   $('missed-key').hidden = !hasReview;
   $('tab-missed').hidden = !hasReview;
   $('round-regions').hidden = !hasReview;
-  $('atlas-hint').textContent = quiz === 'capitals'
-    ? 'Drag to pan · Click any country to guess its capital'
-    : quiz === 'both'
-      ? 'Drag to pan · Click a partial country to add its capital'
-      : 'Drag to pan · Click a country to zoom';
+  $('atlas-hint').textContent = quiz === 'both'
+    ? 'Drag to pan · Click a partial country to add its capital'
+    : 'Drag to pan · Click a country to zoom';
 
   renderPromptBar();
 
@@ -867,8 +789,6 @@ function renderRound() {
     message('The host starts the match when both players are ready.');
   } else if (room?.done) {
     message('Your score is locked in. Waiting for your opponent to finish.');
-  } else if (quiz === 'capitals') {
-    message(targetCountry ? `Type the capital of ${targetCountry.name}, or click Skip.` : 'Click Start quiz to reveal your first country.');
   } else if (quiz === 'both' && targetCountry) {
     message(`Now type the capital of ${targetCountry.name}, or press Esc to skip it for now.`);
   } else {
@@ -922,24 +842,13 @@ function countryLine(country, recent = null, index = 0) {
 
   if (quiz === 'capitals') {
     const solved = capitals.has(country.code);
-    if (solved) {
-      return `<button type="button" class="country-row discovered has-sub${recent === country.code ? ' just-found' : ''}" data-country="${country.code}" aria-label="Locate ${country.name}, capital ${country.capitalLabel}">
-        <span class="country-check">${icon('check')}</span>
-        <span class="country-text"><strong>${country.name}</strong><small>${country.capitalLabel}</small></span>
-        ${icon('crosshair')}
-      </button>`;
+    if (!solved && !hasReview) {
+      return `<div class="country-row unknown"><i aria-hidden="true"></i><span>Capital ${index + 1}</span><span class="sr-only"> undiscovered</span></div>`;
     }
-    if (hasReview) {
-      return `<button type="button" class="country-row missed has-sub" data-country="${country.code}" aria-label="Locate ${country.name}, missed capital ${country.capitalLabel}">
-        <span class="country-check"></span>
-        <span class="country-text"><strong>${country.name}</strong><small>${country.capitalLabel}</small></span>
-        ${icon('crosshair')}
-      </button>`;
-    }
-    return `<button type="button" class="country-row pending-row has-sub${isTarget ? ' is-target' : ''}" data-pick-target="${country.code}" aria-label="Guess the capital of ${country.name}">
-      <span class="country-check"></span>
-      <span class="country-text"><strong>${country.name}</strong><small>${isTarget ? 'Guessing now' : 'Guess capital'}</small></span>
-      ${icon('arrow-right')}
+    return `<button type="button" class="country-row ${solved ? 'discovered' : 'missed'} has-sub${recent === country.code ? ' just-found' : ''}" data-country="${country.code}" aria-label="Locate ${country.capitalLabel} (${country.name}), ${solved ? 'found' : 'missed'}">
+      <span class="country-check">${solved ? icon('check') : ''}</span>
+      <span class="country-text"><strong>${country.capitalLabel}</strong><small>${country.name}</small></span>
+      ${icon('crosshair')}
     </button>`;
   }
 
@@ -1033,31 +942,48 @@ function submitGuess(submitted) {
   if (room ? room.phase !== 'playing' || room.done : review || isPaused() || checkTimer()) return;
   const quiz = currentQuiz();
   const value = input.value.trim();
-
-  if (!value) {
-    if (submitted && !room && !active && quiz === 'capitals') {
-      startRound();
-      input.focus();
-    }
-    return;
-  }
-
-  if (!room && !active) {
-    if (quiz === 'capitals') {
-      startRound();
-      input.value = '';
-      input.focus();
-      return;
-    }
-    startRound();
-  }
+  if (!value) return;
+  if (!room && !active) startRound();
 
   const { guesses, capitals, maxScore } = currentState();
   const target = currentTarget();
-  const answeringCapital = quiz === 'capitals' || (quiz === 'both' && Boolean(target));
 
-  if (answeringCapital) {
-    if (!target) return;
+  if (quiz === 'capitals') {
+    const { country, corrected, pending } = matchAnyCapital(value, submitted, capitals);
+    if (!country) {
+      if (pending) message(`Press Enter to confirm ${pending.capitalLabel} (${pending.name}), or keep typing.`);
+      else if (submitted) {
+        message('No match. Check the spelling or try another capital.', 'error');
+        input.select();
+      } else if (status.dataset.tone !== 'success') message(idleMessage);
+      return;
+    }
+    if (capitals.has(country.code)) {
+      if (submitted) {
+        message(`${country.capitalLabel} (${country.name}) is already on your list.`, '', country);
+        input.select();
+      }
+      return;
+    }
+    if (room) {
+      if (guessBusy) {
+        queuedEnter ||= submitted;
+        return;
+      }
+      submitMatchGuess(room, value, submitted, null);
+      return;
+    }
+    active.capitals = active.capitals ?? [];
+    active.capitals.push(country.code);
+    input.value = '';
+    updateScore(country.code);
+    message(corrected ? `Spelling corrected to ${country.capitalLabel} (${country.name})` : `${country.capitalLabel} — ${country.name}`, 'success', country);
+    if (currentState().score === maxScore) finish('complete');
+    else persist();
+    return;
+  }
+
+  if (quiz === 'both' && target) {
     const targetCountry = byCode.get(target);
     const { country, corrected, pending, wrongCountry } = matchCapital(value, submitted, target);
     if (!country) {
@@ -1089,13 +1015,7 @@ function submitGuess(submitted) {
     active.capitals = active.capitals ?? [];
     active.capitals.push(country.code);
     input.value = '';
-
-    if (quiz === 'capitals') {
-      active.target = findNextUnfoundCapital(country.code, 1);
-    } else {
-      active.target = guesses.size === countryCount ? findNextPendingCapital(country.code) : null;
-    }
-
+    active.target = guesses.size === countryCount ? findNextPendingCapital(country.code) : null;
     renderPromptBar();
     updateScore(country.code);
     const nextTargetCountry = currentTarget() ? byCode.get(currentTarget()) : null;
@@ -1167,27 +1087,6 @@ function selectTargetCountry(code) {
   const room = currentRoom();
   const { quiz, guesses, capitals } = currentState();
   if (room && (room.phase !== 'playing' || room.done)) return;
-
-  if (quiz === 'capitals') {
-    if (capitals.has(code)) {
-      atlas?.focusCountry(code);
-      return;
-    }
-    if (!room && !active) {
-      startRound(code);
-      input.focus();
-      return;
-    }
-    setTarget(code);
-    input.value = '';
-    renderPromptBar();
-    updateScore();
-    const country = byCode.get(code);
-    input.placeholder = `Type the capital of ${country.name}…`;
-    message(`Now guessing the capital of ${country.name}.`);
-    input.focus();
-    return;
-  }
 
   if (quiz === 'both' && guesses.has(code) && !capitals.has(code)) {
     setTarget(code);
@@ -1629,12 +1528,13 @@ async function submitMatchGuess(room, value, submitted, targetCode) {
     if (answer) {
       const country = byCode.get(answer.code);
       if (answer.kind === 'capital') {
-        if (updated.quiz === 'capitals') roomTarget = findNextUnfoundCapital(country.code, 1);
-        else roomPendingCapital = updated.guesses.length === countryCount ? findNextPendingCapital(country.code) : null;
-        renderPromptBar();
-        updateScore(country.code);
-        const nextT = currentTarget();
-        input.placeholder = nextT ? `Type the capital of ${byCode.get(nextT).name}…` : quizMeta[roundQuiz(updated)].placeholder;
+        if (updated.quiz === 'both') {
+          roomPendingCapital = updated.guesses.length === countryCount ? findNextPendingCapital(country.code) : null;
+          renderPromptBar();
+          updateScore(country.code);
+          const nextT = currentTarget();
+          input.placeholder = nextT ? `Type the capital of ${byCode.get(nextT).name}…` : quizMeta[roundQuiz(updated)].placeholder;
+        }
         message(answer.corrected ? `Spelling corrected to ${country.capitalLabel} (${country.name})` : `${country.capitalLabel} — ${country.name}`, 'success', country);
       } else {
         if (updated.quiz === 'both') {
@@ -1816,7 +1716,7 @@ async function loadMap() {
         onSelect: code => {
           if (isPaused()) return false;
           const { quiz, guesses, capitals } = currentState();
-          if (!showingReview() && (quiz === 'capitals' || (quiz === 'both' && guesses.has(code) && !capitals.has(code)))) {
+          if (!showingReview() && quiz === 'both' && guesses.has(code) && !capitals.has(code)) {
             selectTargetCountry(code);
           }
           return true;

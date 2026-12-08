@@ -243,8 +243,10 @@ export function createAtlas(svg, elements, data, { onSelect } = {}) {
     const entry = byCode.get(code);
     if (!entry) return [];
     const showCapital = (quiz === 'capitals' || quiz === 'both') && (found.has(code) || review);
-    if (showCapital && priority) return [entry.label, entry.capitalLabel];
-    if (quiz === 'capitals' && found.has(code)) {
+    if (showCapital && priority) {
+      return quiz === 'capitals' ? [entry.capitalLabel, entry.label] : [entry.label, entry.capitalLabel];
+    }
+    if (quiz === 'capitals') {
       return entry.capital.length > 17 ? splitLabel(entry.capital) : [entry.capital];
     }
     return entry.label.length > 17 ? splitLabel(entry.label) : [entry.label];
@@ -259,7 +261,7 @@ export function createAtlas(svg, elements, data, { onSelect } = {}) {
     const occupied = [];
     const content = document.createDocumentFragment();
     const markers = document.createDocumentFragment();
-    const canLabelSelected = selected && (found.has(selected) || partial.has(selected) || review || quiz === 'capitals');
+    const canLabelSelected = selected && (found.has(selected) || partial.has(selected) || review);
     const discovered = [...new Set([...found, ...partial])].sort((a, b) => shapes.get(b).area - shapes.get(a).area);
     const allowed = [...new Set([
       ...(!review && target ? [target] : []),

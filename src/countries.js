@@ -287,11 +287,13 @@ const answers = new Map(countries.flatMap(country => country.aliases.map(alias =
 const entries = [...answers];
 
 const capitalByKey = new Map();
+const capitalEntries = [];
 for (const country of countries) {
   for (const alias of country.capitalAliases) {
     const key = normalize(alias);
     if (!capitalByKey.has(key)) capitalByKey.set(key, []);
     capitalByKey.get(key).push(country);
+    capitalEntries.push([key, country]);
   }
 }
 
@@ -313,18 +315,18 @@ function distance(a, b) {
   return cost[a.length][b.length];
 }
 
-export function matchAnswer(value, submitted, found) {
+function matchFromIndex(value, submitted, found, lookupExact, indexEntries) {
   const key = normalize(value);
   if (!key) return {};
-  const exact = answers.get(key);
-  const isPrefix = entries.some(([alias, country]) =>
+  const exact = lookupExact(key);
+  const isPrefix = indexEntries.some(([alias, country]) =>
     alias !== key && alias.startsWith(key) && country !== exact && !found.has(country.code));
   if (exact) return !submitted && isPrefix ? { pending: exact } : { country: exact };
   if (!submitted || isPrefix || key.length < 5 || key.length > 60) return {};
 
   const tolerance = key.length >= 11 ? 2 : 1;
   const candidates = new Map();
-  for (const [alias, country] of entries) {
+  for (const [alias, country] of indexEntries) {
     if (alias.length < 5 || Math.abs(alias.length - key.length) > tolerance) continue;
     const edits = distance(key, alias);
     if (edits <= tolerance) candidates.set(country, Math.min(edits, candidates.get(country) ?? Infinity));
@@ -332,6 +334,17 @@ export function matchAnswer(value, submitted, found) {
   const ranked = [...candidates].sort((a, b) => a[1] - b[1]);
   if (ranked.length && ranked[0][1] < (ranked[1]?.[1] ?? Infinity)) return { country: ranked[0][0], corrected: true };
   return {};
+}
+
+export function matchAnswer(value, submitted, found) {
+  return matchFromIndex(value, submitted, found, key => answers.get(key), entries);
+}
+
+export function matchAnyCapital(value, submitted, found) {
+  return matchFromIndex(value, submitted, found, key => {
+    const matches = capitalByKey.get(key);
+    return matches?.find(country => !found.has(country.code)) ?? matches?.[0];
+  }, capitalEntries);
 }
 
 export function matchCapital(value, submitted, targetCode) {
