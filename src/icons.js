@@ -1,0 +1,36 @@
+const icons = import.meta.glob([
+  '../node_modules/lucide-static/icons/arrow-right.svg',
+  '../node_modules/lucide-static/icons/arrow-up-right.svg',
+  '../node_modules/lucide-static/icons/building.svg',
+  '../node_modules/lucide-static/icons/check.svg',
+  '../node_modules/lucide-static/icons/chevron-down.svg',
+  '../node_modules/lucide-static/icons/chevron-left.svg',
+  '../node_modules/lucide-static/icons/chevron-right.svg',
+  '../node_modules/lucide-static/icons/circle-help.svg',
+  '../node_modules/lucide-static/icons/clock-3.svg',
+  '../node_modules/lucide-static/icons/copy.svg',
+  '../node_modules/lucide-static/icons/compass.svg',
+  '../node_modules/lucide-static/icons/corner-down-left.svg',
+  '../node_modules/lucide-static/icons/crosshair.svg',
+  '../node_modules/lucide-static/icons/flag.svg',
+  '../node_modules/lucide-static/icons/globe.svg',
+  '../node_modules/lucide-static/icons/history.svg',
+  '../node_modules/lucide-static/icons/landmark.svg',
+  '../node_modules/lucide-static/icons/layers.svg',
+  '../node_modules/lucide-static/icons/map.svg',
+  '../node_modules/lucide-static/icons/map-pin.svg',
+  '../node_modules/lucide-static/icons/minus.svg',
+  '../node_modules/lucide-static/icons/pause.svg',
+  '../node_modules/lucide-static/icons/play.svg',
+  '../node_modules/lucide-static/icons/plus.svg',
+  '../node_modules/lucide-static/icons/rotate-ccw.svg',
+  '../node_modules/lucide-static/icons/skip-forward.svg',
+  '../node_modules/lucide-static/icons/timer.svg',
+  '../node_modules/lucide-static/icons/trophy.svg',
+  '../node_modules/lucide-static/icons/users.svg',
+  '../node_modules/lucide-static/icons/x.svg',
+], { eager: true, query: '?raw', import: 'default' });
+
+export function icon(name) {
+  return icons['../node_modules/lucide-static/icons/' + name + '.svg'].replace('<svg', '<svg aria-hidden="true"');
+}
